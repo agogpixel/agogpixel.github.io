@@ -9,16 +9,18 @@ import {
 /**
  * Production game catalog.
  *
- * Flagship title *Escape From Cygnus X-1* is staged as `draft: true` until
- * its public storefront embed ID is issued.
+ * Flagship title *Escape From Cygnus X-1* is published with its live itch.io
+ * storefront embed.
  */
 export const productionGames: readonly GameCatalogInput[] = [
   {
     slug: 'escape-from-cygnus-x-1',
     title: 'Escape From Cygnus X-1',
     description:
-      'High-intensity 2D space-arcade action shooter forged in the event horizon of Cygnus X-1. Web demo launching soon.',
-    draft: true,
+      'Lone-pilot 2D space-arcade action shooter caught in the pull of Cygnus X-1. Blast asteroids, drones, and UFOs, dodge lethal relativistic jets, and fight for escape velocity in the playable web demo.',
+    draft: false,
+    itchEmbedId: 2585247,
+    itchUrl: 'https://agogpixel.itch.io/escape-from-cygnus-x-1',
   },
 ];
 
