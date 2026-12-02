@@ -17,7 +17,7 @@ export const productionGames: readonly GameCatalogInput[] = [
     slug: 'escape-from-cygnus-x-1',
     title: 'Escape From Cygnus X-1',
     description:
-      'Lone-pilot 2D space-arcade action shooter caught in the pull of Cygnus X-1. Blast asteroids, drones, and UFOs, dodge lethal relativistic jets, and fight for escape velocity in the playable web demo.',
+      "You're a lone pilot caught in the pull of Cygnus X-1. Destroy asteroids, drones, and UFOs to gain escape velocity. Avoid the relativistic jets, ready to vaporize anything in their path.",
     draft: false,
     itchEmbedId: 2585247,
     itchUrl: 'https://agogpixel.itch.io/escape-from-cygnus-x-1',
