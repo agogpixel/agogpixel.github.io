@@ -345,15 +345,19 @@ try {
     } else {
         $prodIndex = Get-Content -Path (Join-Path $prodDistBackup "index.html") -Raw
         $fixtureIndex = Get-Content -Path (Join-Path $RootDir "dist/index.html") -Raw
-        if ($prodIndex -match '<iframe\b') {
-            Write-Fail "Production dist/index.html unexpectedly rendered an <iframe> while flagship entry is draft."
-            throw "Gate 6 Failed: Production dist/index.html unexpectedly contains <iframe>."
+        if ($prodIndex -notmatch 'https://itch\.io/embed/2585247') {
+            Write-Fail "Production dist/index.html did not render the live Escape From Cygnus X-1 itch.io embed iframe."
+            throw "Gate 6 Failed: Production dist/index.html missing expected live itch.io embed iframe."
         }
-        if ($fixtureIndex -notmatch 'https://itch\.io/embed/' -or $fixtureIndex -notmatch 'https://store\.steampowered\.com/widget/') {
-            Write-Fail "Fixture dist/index.html did not render both itch.io and Steam widget iframes."
+        if ($prodIndex -match 'https://store\.steampowered\.com/widget/' -or $prodIndex -match 'https://itch\.io/embed/9999001') {
+            Write-Fail "Production dist/index.html unexpectedly rendered fixture or Steam widget iframes."
+            throw "Gate 6 Failed: Production dist/index.html unexpectedly contains fixture or Steam iframes."
+        }
+        if ($fixtureIndex -notmatch 'https://itch\.io/embed/2585247' -or $fixtureIndex -notmatch 'https://itch\.io/embed/9999001' -or $fixtureIndex -notmatch 'https://store\.steampowered\.com/widget/9999002/') {
+            Write-Fail "Fixture dist/index.html did not render live and fixture itch.io plus Steam widget iframes."
             throw "Gate 6 Failed: Fixture dist/index.html missing expected storefront widget iframes."
         }
-        Write-Host "  Prod (0 iframes) vs Fixture (itch.io + Steam iframes) differential check passed." -ForegroundColor Green
+        Write-Host "  Prod (live itch.io embed, 0 Steam/fixture iframes) vs Fixture (live + fixture itch.io + Steam iframes) differential check passed." -ForegroundColor Green
     }
 
     Write-Host "Restoring Production Build Output..." -ForegroundColor Yellow

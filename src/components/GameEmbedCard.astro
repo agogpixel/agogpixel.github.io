@@ -23,7 +23,9 @@ const steamWidgetUrl =
   game.steamAppId !== undefined ? buildSteamWidgetUrl(game.steamAppId) : undefined;
 const steamStoreUrl =
   game.steamAppId !== undefined ? buildSteamStoreUrl(game.steamAppId) : undefined;
-const hasExternalLinks = game.itchUrl !== undefined || steamStoreUrl !== undefined;
+const showItchFallbackLink = game.itchUrl !== undefined && itchEmbedUrl === undefined;
+const showSteamFallbackLink = steamStoreUrl !== undefined && steamWidgetUrl === undefined;
+const hasExternalLinks = showItchFallbackLink || showSteamFallbackLink;
 ---
 
 <article class="ap-game-card" id={`game-${game.slug}`} aria-labelledby={cardTitleId}>
@@ -64,7 +66,7 @@ const hasExternalLinks = game.itchUrl !== undefined || steamStoreUrl !== undefin
 
   {hasExternalLinks && (
     <div class="ap-game-links">
-      {game.itchUrl !== undefined && (
+      {showItchFallbackLink && (
         <a
           href={game.itchUrl}
           class="ap-game-link"
@@ -74,7 +76,7 @@ const hasExternalLinks = game.itchUrl !== undefined || steamStoreUrl !== undefin
           View on itch.io
         </a>
       )}
-      {steamStoreUrl !== undefined && (
+      {showSteamFallbackLink && (
         <a
           href={steamStoreUrl}
           class="ap-game-link"

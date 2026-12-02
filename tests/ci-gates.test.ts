@@ -139,33 +139,47 @@ test('zero-js: rejects <script>, on*= handlers, srcdoc, missing/weak CSP, and .j
   assert.match(fileRes.errors[0], /Forbidden client JavaScript file/);
 });
 
-test('origins: enforces 0 external origins in prod and manifest-scoped widget iframes in fixture mode', (t) => {
+test('origins: enforces live itch.io grant in prod and manifest-scoped widget iframes in fixture mode', (t) => {
   const tmpDir = makeTempDir(t, 'ap-origins-');
   const prodGrants = buildCatalogIframeAllowlist(getPublishedCatalogGames({}));
-  assert.equal(prodGrants.length, 0);
+  assert.equal(prodGrants.length, 1);
+  assert.equal(prodGrants[0].gameSlug, 'escape-from-cygnus-x-1');
 
   const fixtureGrants = buildCatalogIframeAllowlist(getPublishedCatalogGames({ SITE_FIXTURES: '1' }));
-  assert.equal(fixtureGrants.length, 2);
+  assert.equal(fixtureGrants.length, 3);
+
+  // Production HTML matching live GameEmbedCard output
+  fs.writeFileSync(
+    path.join(tmpDir, 'index.html'),
+    `<!doctype html><html><body>
+      <iframe src="https://itch.io/embed/2585247?bg_color=0a0a0a&amp;fg_color=eeeeee&amp;link_color=4cc9f0&amp;border_color=2b2b2b"></iframe>
+      <a href="https://example.com" rel="external">Outbound link ignored</a>
+    </body></html>`
+  );
+  const prodOnlyCheck = checkOrigins(tmpDir, prodGrants);
+  assert.equal(prodOnlyCheck.ok, true);
+  assert.equal(prodOnlyCheck.externalIframesAllowed, 1);
 
   // Fixture HTML matching GameEmbedCard output (including &amp; HTML entity encoding)
   fs.writeFileSync(
     path.join(tmpDir, 'index.html'),
     `<!doctype html><html><body>
+      <iframe src="https://itch.io/embed/2585247?bg_color=0a0a0a&amp;fg_color=eeeeee&amp;link_color=4cc9f0&amp;border_color=2b2b2b"></iframe>
       <iframe src="https://itch.io/embed/9999001?bg_color=0a0a0a&amp;fg_color=eeeeee&amp;link_color=4cc9f0&amp;border_color=2b2b2b"></iframe>
       <iframe src="https://store.steampowered.com/widget/9999002/"></iframe>
       <a href="https://example.com" rel="external">Outbound link ignored</a>
     </body></html>`
   );
 
-  // Prod grants (0 published) must reject the iframes
+  // Prod grants (1 published itch.io embed) must reject the two fixture iframes
   const prodCheck = checkOrigins(tmpDir, prodGrants);
   assert.equal(prodCheck.ok, false);
   assert.equal(prodCheck.errors.length, 2);
 
-  // Fixture grants must allow the exact two storefront iframes on /
+  // Fixture grants must allow all three storefront iframes on /
   const fixCheck = checkOrigins(tmpDir, fixtureGrants);
   assert.equal(fixCheck.ok, true);
-  assert.equal(fixCheck.externalIframesAllowed, 2);
+  assert.equal(fixCheck.externalIframesAllowed, 3);
 
   // Unauthorized origin or non-iframe tag fails even with fixture grants
   assert.equal(isNonSameOrigin('https://agogpixel.com/assets/logo.png').isExternal, false);

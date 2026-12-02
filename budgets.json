@@ -3,9 +3,9 @@
   "description": "Page weight, font asset, client JS, and CLS budgets for agogpixel.com. Thresholds calculated as ceil(measured * 1.25).",
   "pageBudgets": {
     "index": {
-      "measuredCompressedBytes": 4310,
-      "maxCompressedBytes": 5388,
-      "description": "Compressed HTML + inlined CSS for / (measured from SITE_FIXTURES=1 build; prod build is 3854 B)"
+      "measuredCompressedBytes": 4573,
+      "maxCompressedBytes": 5717,
+      "description": "Compressed HTML + inlined CSS for / (measured from SITE_FIXTURES=1 build; prod build is 4411 B)"
     },
     "credits": {
       "measuredCompressedBytes": 4226,

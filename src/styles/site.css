@@ -346,7 +346,7 @@ body.ap-app {
 }
 
 .ap-embed-slot {
-  width: 100%;
+  width: fit-content;
   max-width: 100%;
   overflow-x: auto;
 }
@@ -395,6 +395,23 @@ body.ap-app {
 
   .ap-game-card {
     padding: 1.5rem;
+  }
+}
+
+@media (min-width: 60rem) {
+  .ap-game-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1.25rem 2rem;
+  }
+
+  .ap-game-embeds {
+    align-items: flex-end;
+  }
+
+  .ap-game-links {
+    grid-column: 1 / -1;
   }
 }
 

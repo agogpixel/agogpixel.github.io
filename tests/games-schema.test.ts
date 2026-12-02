@@ -368,7 +368,7 @@ test('storefront URL builders produce canonical HTTPS URLs and reject invalid ID
   assert.throws(() => buildSteamStoreUrl(1.5), (err: unknown) => err instanceof Error && err.name === 'ZodError');
 });
 
-test('production catalog stages Escape From Cygnus X-1 as draft and renders 0 live cards', () => {
+test('production catalog publishes Escape From Cygnus X-1 with live itch.io embed', () => {
   assert.equal(isFixturesEnabled({}), false);
   assert.equal(isFixturesEnabled({ SITE_FIXTURES: '0' }), false);
   assert.equal(isFixturesEnabled({ SITE_FIXTURES: '1' }), true);
@@ -377,27 +377,36 @@ test('production catalog stages Escape From Cygnus X-1 as draft and renders 0 li
   assert.equal(prodAll.length, 1);
   assert.equal(prodAll[0].slug, 'escape-from-cygnus-x-1');
   assert.equal(prodAll[0].title, 'Escape From Cygnus X-1');
-  assert.equal(prodAll[0].draft, true);
+  assert.equal(prodAll[0].draft, false);
+  assert.equal(prodAll[0].itchEmbedId, 2585247);
+  assert.equal(prodAll[0].itchUrl, 'https://agogpixel.itch.io/escape-from-cygnus-x-1');
+  assert.equal(prodAll[0].steamAppId, undefined);
 
   const prodPublished = getPublishedCatalogGames({});
-  assert.deepEqual(prodPublished, []);
+  assert.equal(prodPublished.length, 1);
+  assert.equal(prodPublished[0].slug, 'escape-from-cygnus-x-1');
 
   // Validate both raw catalog arrays cleanly
   const validatedProd = validateGameCatalog(productionGames);
   const validatedFixtures = validateGameCatalog(fixtureGames);
-  assert.equal(filterPublishedGames(validatedProd).length, 0);
+  assert.equal(filterPublishedGames(validatedProd).length, 1);
   assert.equal(filterPublishedGames(validatedFixtures).length, 1);
 });
 
-test('SITE_FIXTURES=1 injects a published fixture entry with both itch.io and Steam IDs', () => {
+test('SITE_FIXTURES=1 injects a published fixture entry alongside Escape From Cygnus X-1', () => {
   const fixtureAll = getCatalogGames({ SITE_FIXTURES: '1' });
   assert.equal(fixtureAll.length, 2);
 
   const fixturePublished = getPublishedCatalogGames({ SITE_FIXTURES: '1' });
-  assert.equal(fixturePublished.length, 1);
+  assert.equal(fixturePublished.length, 2);
+  assert.equal(fixturePublished[0].slug, 'escape-from-cygnus-x-1');
   assert.equal(fixturePublished[0].draft, false);
-  assert.equal(typeof fixturePublished[0].itchEmbedId, 'number');
-  assert.equal(typeof fixturePublished[0].steamAppId, 'number');
-  assert.ok(fixturePublished[0].itchEmbedId! > 0);
-  assert.ok(fixturePublished[0].steamAppId! > 0);
+
+  const fixtureEntry = fixturePublished.find((game) => game.slug === 'fixture-cygnus-x-1-showcase');
+  assert.ok(fixtureEntry);
+  assert.equal(fixtureEntry.draft, false);
+  assert.equal(typeof fixtureEntry.itchEmbedId, 'number');
+  assert.equal(typeof fixtureEntry.steamAppId, 'number');
+  assert.ok(fixtureEntry.itchEmbedId! > 0);
+  assert.ok(fixtureEntry.steamAppId! > 0);
 });
