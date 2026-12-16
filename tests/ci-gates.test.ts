@@ -25,13 +25,10 @@ import {
   startDistServer,
 } from '../scripts/gates/axe.ts';
 import { lintColourLiterals, lintSiteCss, lintThemeCss, runCssLints } from '../scripts/gates/css-lint.ts';
-import {
-  lintCreditsCompleteness,
-  lintExactDependencyPins,
-  lintOflAndFontParity,
-  runIntegrityLints,
-} from '../scripts/gates/integrity-lint.ts';
+import { lintCreditsCompleteness, lintExactDependencyPins, lintOflAndFontParity, runIntegrityLints } from '../scripts/gates/integrity-lint.ts';
+import { checkStorefrontDiff } from '../scripts/gates/storefront-diff.ts';
 import { getPublishedCatalogGames } from '../src/data/games.ts';
+import { resolveGameEmbedCardState } from '../src/lib/games-schema.ts';
 
 const VALID_META_CSP =
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\'; font-src \'self\'; manifest-src \'self\'; connect-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'; frame-src https://itch.io https://store.steampowered.com">';
@@ -629,4 +626,70 @@ test('zero-js, links, and origins: reject javascript:, vbscript:, and active dat
   );
   assert.equal(checkZeroJs(tmpDir).ok, true);
   assert.equal(checkOrigins(tmpDir, prodGrants).ok, true);
+});
+
+test('storefront-diff: verifies manifest-derived iframes and fallback links across prod and fixture builds', () => {
+  const prodGames = getPublishedCatalogGames({});
+  const fixtureGames = getPublishedCatalogGames({ SITE_FIXTURES: '1' });
+
+  const renderCardHtml = (games: ReturnType<typeof getPublishedCatalogGames>): string =>
+    games
+      .map((game) => {
+        const state = resolveGameEmbedCardState(game);
+        const parts: string[] = [];
+        if (state.itchEmbedUrl) {
+          parts.push(`<iframe src="${state.itchEmbedUrl.replace(/&/g, '&amp;')}"></iframe>`);
+        }
+        if (state.steamWidgetUrl) {
+          parts.push(`<iframe src="${state.steamWidgetUrl}"></iframe>`);
+        }
+        if (state.itchFallbackUrl) {
+          parts.push(`<a href="${state.itchFallbackUrl}">View on itch.io</a>`);
+        }
+        if (state.steamStoreUrl) {
+          parts.push(`<a href="${state.steamStoreUrl}">View on Steam</a>`);
+        }
+        return parts.join('');
+      })
+      .join('\n');
+
+  const validProdHtml = `<!doctype html><html><body>${renderCardHtml(prodGames)}</body></html>`;
+  const validFixtureHtml = `<!doctype html><html><body>${renderCardHtml(fixtureGames)}</body></html>`;
+
+  const passRes = checkStorefrontDiff(validProdHtml, validFixtureHtml, prodGames, fixtureGames);
+  assert.equal(passRes.ok, true, `Unexpected storefront-diff errors: ${passRes.errors.join('; ')}`);
+  assert.equal(passRes.prodCheckedIframes, 1);
+  assert.equal(passRes.prodCheckedLinks, 1);
+  assert.equal(passRes.fixtureCheckedIframes, 3);
+  assert.equal(passRes.fixtureCheckedLinks, 2);
+
+  // Missing fallback link in prod fails
+  const missingLinkProdHtml = validProdHtml.replace(/<a [^>]*>View on itch\.io<\/a>/, '');
+  const missingLinkRes = checkStorefrontDiff(missingLinkProdHtml, validFixtureHtml, prodGames, fixtureGames);
+  assert.equal(missingLinkRes.ok, false);
+  assert.ok(missingLinkRes.errors.some((e) => e.includes('missing expected storefront fallback link')));
+
+  // Fixture iframe or Steam link leaking into prod fails
+  const leakedFixtureProdHtml = validFixtureHtml;
+  const leakRes = checkStorefrontDiff(leakedFixtureProdHtml, validFixtureHtml, prodGames, fixtureGames);
+  assert.equal(leakRes.ok, false);
+  assert.ok(leakRes.errors.some((e) => e.includes('unexpectedly rendered fixture storefront iframe')));
+  assert.ok(leakRes.errors.some((e) => e.includes('unexpectedly rendered fixture storefront fallback link')));
+
+  // Unmanifested Steam iframe in prod fails closed
+  const straySteamProdHtml = `${validProdHtml}<iframe src="https://store.steampowered.com/widget/12345/"></iframe>`;
+  const strayRes = checkStorefrontDiff(straySteamProdHtml, validFixtureHtml, prodGames, fixtureGames);
+  assert.equal(strayRes.ok, false);
+  assert.ok(strayRes.errors.some((e) => e.includes('unmanifested storefront iframe')));
+
+  // Missing Steam fallback link in fixture fails
+  const missingSteamLinkFixtureHtml = validFixtureHtml.replace(/<a [^>]*>View on Steam<\/a>/, '');
+  const fixtureMissingLinkRes = checkStorefrontDiff(
+    validProdHtml,
+    missingSteamLinkFixtureHtml,
+    prodGames,
+    fixtureGames
+  );
+  assert.equal(fixtureMissingLinkRes.ok, false);
+  assert.ok(fixtureMissingLinkRes.errors.some((e) => e.includes('Fixture index.html missing expected storefront fallback link')));
 });
