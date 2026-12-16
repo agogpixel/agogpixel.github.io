@@ -150,10 +150,36 @@ try {
     }
 
     # -------------------------------------------------------------
-    # Gate 1: Agent File Leak Audit (Action SHA pins enforced in Gate 0)
+    # Gate 1: Action SHA Pin Verification & Agent File Leak Audit
     # -------------------------------------------------------------
     $Gate1Timer = [System.Diagnostics.Stopwatch]::StartNew()
-    Enter-Gate 1 $MaxGate "Public-Clean Repo Leak Audit"
+    Enter-Gate 1 $MaxGate "Action SHA Pins & Public-Clean Repo Leak Audit"
+
+    $workflowFiles = @(Get-ChildItem -Path $targetWorkflows -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.yml', '.yaml') })
+    $unpinnedUses = @()
+    foreach ($wf in $workflowFiles) {
+        $lineNum = 0
+        foreach ($line in @(Get-Content -Path $wf.FullName)) {
+            $lineNum++
+            if ($line -match '^\s*(?:-\s*)?uses\s*:\s*(.+)$') {
+                $rawUses = $Matches[1].Trim()
+                $usesTarget = ($rawUses -replace '\s+#.*$', '').Trim().Trim('"', "'")
+                if (-not $usesTarget) {
+                    continue
+                }
+                if ($usesTarget -match '^(\./|\.\./|docker://)') {
+                    continue
+                }
+                if ($usesTarget -notmatch '@[0-9a-fA-F]{40}$') {
+                    $unpinnedUses += "$($wf.Name):$lineNum -> $usesTarget"
+                }
+            }
+        }
+    }
+    if ($unpinnedUses.Count -gt 0) {
+        Write-Fail "Unpinned remote action or reusable workflow reference(s) detected: $($unpinnedUses -join '; ')"
+        throw "Gate 1 Failed: Remote action/workflow uses references must be pinned to an exact 40-char commit SHA."
+    }
 
     $LeakPattern = '^(\.agents?/|\.gemini/|\.ai/|\.cursor/|\.claude/|scratch/|docs/learnings/|AGENTS\.md$|GEMINI\.md$|CLAUDE\.md$)'
     $TrackedFiles = @(& git -C $RootDir ls-files)
@@ -166,7 +192,7 @@ try {
         throw "Gate 1 Failed: Public-clean repo leak detected."
     }
     $GateResults["gate1_action_pins_and_leaks"] = "pass"
-    Exit-GatePass "Public-clean leak audit passed (action SHA pins enforced in Gate 0)" $Gate1Timer
+    Exit-GatePass "Action SHA pin check ($($workflowFiles.Count) workflow(s)) and public-clean leak audit passed" $Gate1Timer
 
     # -------------------------------------------------------------
     # Gate 2: PowerShell AST Parse Validation (*.ps1)
