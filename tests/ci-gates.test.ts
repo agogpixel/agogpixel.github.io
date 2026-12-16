@@ -111,14 +111,17 @@ test('zero-js: rejects <script>, on*= handlers, srcdoc, missing/weak CSP, and .j
   assert.equal(scriptRes.ok, false);
   assert.match(scriptRes.errors[0], /Forbidden <script> tag/);
 
-  // Inline event handlers (quoted, unquoted, uppercase, no-space) and srcdoc
+  // Inline event handlers (quoted, unquoted, uppercase, no-space, slash-separated) and srcdoc
   for (const payload of [
     '<a href="/" onclick="fetch(\'//x\')">Click</a>',
     '<a href="/"onclick="fetch(\'//x\')">NoSpace</a>',
     '<img src=/a.png onerror=alert(1) alt="">',
+    '<img onload="alert(1)" src="/a.png" alt="">',
+    '<img/onmouseover=alert(1) src="/a.png" alt="">',
     '<body ONLOAD="alert(1)"></body>',
     '<div onclick=alert(1)>Unquoted</div>',
     '<iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe>',
+    '<iframe srcdoc="hello"></iframe>',
     '<iframe srcdoc></iframe>',
   ]) {
     fs.writeFileSync(
@@ -371,7 +374,7 @@ test('integrity-lint: passes repo checks and rejects unpinned deps or missing OF
   assert.equal(lintOflAndFontParity(tmpDir).length > 0, true);
 });
 
-test('ci-local.ps1: passes AST parse and enforces fail-closed -CI flag validation', () => {
+test('ci-local.ps1: passes AST parse, enforces fail-closed -CI flags, and anchors Gate 1 action SHA regex', (t) => {
   const scriptPath = path.join(process.cwd(), 'scripts', 'ci-local.ps1');
   const content = fs.readFileSync(scriptPath, 'utf8');
   for (const key of [
@@ -387,6 +390,81 @@ test('ci-local.ps1: passes AST parse and enforces fail-closed -CI flag validatio
   }
 
   assert.match(content, /Set-StrictMode\s+-Version\s+Latest/);
+  assert.match(content, /@\[0-9a-fA-F\]\{40\}\$/);
+
+  const astCheck = spawnSync(
+    'pwsh',
+    [
+      '-NoProfile',
+      '-Command',
+      `$tokens = $null; $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${scriptPath.replace(/'/g, "''")}', [ref]$tokens, [ref]$errs); if (@($errs).Count -gt 0) { exit 1 }`,
+    ],
+    { cwd: process.cwd(), encoding: 'utf8' }
+  );
+  assert.ifError(astCheck.error);
+  assert.equal(astCheck.status, 0, `ci-local.ps1 AST parse failed: ${astCheck.stderr}`);
+
+  // Verify Gate 1 anchored SHA regex rejects overlong/unanchored refs and tag refs in pwsh
+  const pinMatch = content.match(/\$usesTarget\s+-notmatch\s+'([^']+)'/);
+  assert.ok(pinMatch, 'Expected Gate 1 anchored SHA regex in scripts/ci-local.ps1');
+  const pinPattern = pinMatch[1];
+  const regexCheck = spawnSync(
+    'pwsh',
+    [
+      '-NoProfile',
+      '-Command',
+      `
+      $pat = '${pinPattern}'
+      $valid = @('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'org/repo/.github/workflows/wf.yml@0123456789abcdef0123456789abcdef01234567')
+      $invalid = @('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1extra', 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b', 'actions/checkout@v4', 'org/repo/.github/workflows/wf.yml@v1')
+      foreach ($v in $valid) { if ($v -notmatch $pat) { Write-Error "Expected valid: $v"; exit 1 } }
+      foreach ($inv in $invalid) { if ($inv -match $pat) { Write-Error "Expected invalid: $inv"; exit 1 } }
+      `,
+    ],
+    { cwd: process.cwd(), encoding: 'utf8' }
+  );
+  assert.ifError(regexCheck.error);
+  assert.equal(regexCheck.status, 0, `Gate 1 regex verification failed: ${regexCheck.stderr}`);
+
+  const badWfDir = makeTempDir(t, 'ap-bad-wf-');
+  fs.writeFileSync(
+    path.join(badWfDir, 'ci.yml'),
+    `name: CI
+permissions: { contents: read }
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: \${{ github.event_name == 'pull_request' }}
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76ddextra
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: read }
+    steps:
+      - run: ./scripts/ci-local.ps1 -CI
+  notify:
+    needs: [security, verify]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: read }
+    env:
+      WEBHOOK_URL: \${{ secrets.DISCORD_CI_WEBHOOK }}
+    steps:
+      - run: echo ok
+`
+  );
+  const badShaCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-WorkflowsPath', badWfDir], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+  assert.ifError(badShaCheck.error);
+  assert.equal(badShaCheck.status, 1);
 
   const pwshCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-CI', '-Quick'], {
     cwd: process.cwd(),

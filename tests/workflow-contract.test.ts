@@ -248,3 +248,70 @@ jobs:
     "ci.yml: 'security' job must include a step running 'zizmorcore/zizmor-action'.",
   ]);
 });
+
+test('workflow-contract: rejects overlong/short action SHAs and unpinned remote job.uses reusable workflows', () => {
+  const makeWorkflow = (jobSnippet: string) => `
+name: Reusable Check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+${jobSnippet}
+`;
+
+  // Valid SHA-pinned remote and local reusable workflows pass
+  const validReusableYaml = makeWorkflow(`
+  call-remote:
+    permissions:
+      contents: read
+    uses: org/repo/.github/workflows/wf.yml@0123456789abcdef0123456789abcdef01234567 # v1.0.0
+  call-local:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/local.yml
+`);
+  assert.deepEqual(validateWorkflowContent(validReusableYaml, 'reusable.yml'), []);
+
+  // Unpinned remote job.uses (tag, overlong SHA, missing ref) must fail
+  const unpinnedJobTagYaml = makeWorkflow(`
+  call-tag:
+    permissions:
+      contents: read
+    uses: org/repo/.github/workflows/wf.yml@v1
+  call-overlong:
+    permissions:
+      contents: read
+    uses: org/repo/.github/workflows/wf.yml@0123456789abcdef0123456789abcdef01234567extra
+  call-noref:
+    permissions:
+      contents: read
+    uses: org/repo/.github/workflows/wf.yml
+`);
+  const jobErrors = validateWorkflowContent(unpinnedJobTagYaml, 'reusable.yml');
+  assert.equal(jobErrors.length, 3);
+  assert.match(jobErrors[0], /job 'call-tag' uses unpinned reusable workflow.*40-character commit SHA/);
+  assert.match(jobErrors[1], /job 'call-overlong' uses unpinned reusable workflow.*40-character commit SHA/);
+  assert.match(jobErrors[2], /job 'call-noref' uses reusable workflow.*without ref\/SHA/);
+
+  // Overlong (41-char / trailing chars) and short (39-char) step.uses SHAs must fail
+  const badStepShasYaml = makeWorkflow(`
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Overlong trailing
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1extra
+        with:
+          persist-credentials: false
+      - name: Overlong 41 hex
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1a
+      - name: Short 39 hex
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a
+`);
+  const stepErrors = validateWorkflowContent(badStepShasYaml, 'steps.yml');
+  assert.equal(stepErrors.length, 3);
+  assert.ok(stepErrors.every((e) => e.includes('40-character commit SHA')));
+});
