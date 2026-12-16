@@ -19,6 +19,38 @@ export const EXACT_STEP_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   ['verify/Install Playwright browsers', 'npx playwright install chromium --only-shell'],
 ]);
 
+function normalizeUsesTarget(rawUses: string): string {
+  return rawUses.trim().replace(/\s+#.*$/, '').trim();
+}
+
+function validatePinnedUses(
+  usesTarget: string,
+  subject: string,
+  kind: 'action' | 'reusable workflow',
+  fileName: string,
+  allowDocker = false
+): string | null {
+  if (
+    usesTarget.startsWith('./') ||
+    usesTarget.startsWith('../') ||
+    (allowDocker && usesTarget.startsWith('docker://'))
+  ) {
+    return null;
+  }
+
+  const atIdx = usesTarget.lastIndexOf('@');
+  if (atIdx === -1) {
+    return `${fileName}: ${subject} uses ${kind} '${usesTarget}' without ref/SHA.`;
+  }
+
+  const ref = usesTarget.slice(atIdx + 1);
+  if (!/^[0-9a-fA-F]{40}$/.test(ref)) {
+    return `${fileName}: ${subject} uses unpinned ${kind} '${usesTarget}'. Remote ${kind}s must be pinned to a 40-character commit SHA.`;
+  }
+
+  return null;
+}
+
 export function validateWorkflowContent(
   yamlContent: string,
   fileName = 'workflow.yml'
@@ -166,6 +198,24 @@ export function validateWorkflowContent(
       );
     }
 
+    if (job.uses !== undefined) {
+      if (typeof job.uses !== 'string' || !job.uses.trim()) {
+        errors.push(`${fileName}: job '${jobId}' specifies invalid 'uses' value.`);
+      } else {
+        const usesTarget = normalizeUsesTarget(job.uses);
+        const usesErr = validatePinnedUses(
+          usesTarget,
+          `job '${jobId}'`,
+          'reusable workflow',
+          fileName,
+          false
+        );
+        if (usesErr) {
+          errors.push(usesErr);
+        }
+      }
+    }
+
     const steps = job.steps;
     if (!Array.isArray(steps)) {
       if (!job.uses) {
@@ -201,27 +251,16 @@ export function validateWorkflowContent(
       const stepName = typeof step.name === 'string' && step.name ? step.name : `step[${i}]`;
 
       if (typeof step.uses === 'string') {
-        const rawUses = step.uses.trim();
-        const usesTarget = rawUses.split('#')[0].trim();
-
-        if (
-          !usesTarget.startsWith('./') &&
-          !usesTarget.startsWith('../') &&
-          !usesTarget.startsWith('docker://')
-        ) {
-          const atIdx = usesTarget.lastIndexOf('@');
-          if (atIdx === -1) {
-            errors.push(
-              `${fileName}: job '${jobId}' step '${stepName}' uses action '${usesTarget}' without ref/SHA.`
-            );
-          } else {
-            const ref = usesTarget.slice(atIdx + 1);
-            if (!/^[0-9a-fA-F]{40}$/.test(ref)) {
-              errors.push(
-                `${fileName}: job '${jobId}' step '${stepName}' uses unpinned action '${usesTarget}'. Remote actions must be pinned to a 40-character commit SHA.`
-              );
-            }
-          }
+        const usesTarget = normalizeUsesTarget(step.uses);
+        const usesErr = validatePinnedUses(
+          usesTarget,
+          `job '${jobId}' step '${stepName}'`,
+          'action',
+          fileName,
+          true
+        );
+        if (usesErr) {
+          errors.push(usesErr);
         }
 
         if (usesTarget.startsWith('actions/checkout@')) {

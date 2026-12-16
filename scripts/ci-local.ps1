@@ -16,6 +16,8 @@
     Skips extended negative smoke checks. Forbidden in -CI mode.
 .PARAMETER Gate0Only
     Executes Gate 0 workflow contract verification and exits. Forbidden in -CI mode.
+.PARAMETER Gate1Only
+    Executes Gate 1 action SHA pin verification and public-clean leak audit and exits. Forbidden in -CI mode.
 .PARAMETER WorkflowsPath
     Custom path to workflow definitions directory (defaults to .github/workflows). Forbidden in -CI mode.
 #>
@@ -24,6 +26,7 @@ param(
     [switch]$CI,
     [switch]$Quick,
     [switch]$Gate0Only,
+    [switch]$Gate1Only,
     [string]$WorkflowsPath = ""
 )
 
@@ -80,11 +83,23 @@ function Write-GateSummary {
     }
 }
 
+function Complete-PartialGateRun([string]$Banner, [string[]]$SkippedGates) {
+    foreach ($gate in $SkippedGates) {
+        $GateResults[$gate] = "not-applicable"
+    }
+    Write-GateSummary
+    $totalElapsed = [math]::Round($TotalTimer.Elapsed.TotalSeconds, 2)
+    Write-Host "`n====================================================" -ForegroundColor Green
+    Write-Host " $Banner in ${totalElapsed}s" -ForegroundColor Green
+    Write-Host "====================================================" -ForegroundColor Green
+}
+
 # Fail-closed guard for CI mode: reject skip or partial flags immediately
 if ($IsCI) {
     $rejectedFlags = @()
     if ($Quick) { $rejectedFlags += "-Quick" }
     if ($Gate0Only) { $rejectedFlags += "-Gate0Only" }
+    if ($Gate1Only) { $rejectedFlags += "-Gate1Only" }
     if ($WorkflowsPath) { $rejectedFlags += "-WorkflowsPath" }
     if ($rejectedFlags.Count -gt 0) {
         $flagList = $rejectedFlags -join ", "
@@ -106,6 +121,11 @@ if ($IsCI) {
     }
 }
 
+if ($Gate0Only -and $Gate1Only) {
+    Write-Fail "Cannot combine -Gate0Only and -Gate1Only."
+    exit 1
+}
+
 Push-Location $RootDir
 $prodLogFile = Join-Path ([System.IO.Path]::GetTempPath()) "agogpixel-astro-build-prod-$PID.log"
 $fixtureLogFile = Join-Path ([System.IO.Path]::GetTempPath()) "agogpixel-astro-build-fixture-$PID.log"
@@ -118,42 +138,69 @@ try {
     Write-Host "====================================================" -ForegroundColor Cyan
 
     $MaxGate = 6
+    $targetWorkflows = if ($WorkflowsPath) { $WorkflowsPath } else { Join-Path $RootDir ".github/workflows" }
 
     # -------------------------------------------------------------
     # Gate 0: Workflow Single-Source Contract & Step Allowlist
     # -------------------------------------------------------------
-    $Gate0Timer = [System.Diagnostics.Stopwatch]::StartNew()
-    Enter-Gate 0 $MaxGate "Workflow Single-Source Contract"
-    $targetWorkflows = if ($WorkflowsPath) { $WorkflowsPath } else { Join-Path $RootDir ".github/workflows" }
-    Write-Host "Running: node --experimental-strip-types scripts/gates/workflow-contract.ts $targetWorkflows..." -ForegroundColor Yellow
-    & node --experimental-strip-types scripts/gates/workflow-contract.ts $targetWorkflows
-    if ($LASTEXITCODE -ne 0) {
-        Write-Fail "Workflow contract verification failed."
-        throw "Gate 0 Failed: Workflow contract verification failed."
-    }
-    $GateResults["gate0_workflow_contract"] = "pass"
-    Exit-GatePass "All workflows conform to workflow-contract.ts AST invariants" $Gate0Timer
+    if ($Gate1Only) {
+        $GateResults["gate0_workflow_contract"] = "not-applicable"
+    } else {
+        $Gate0Timer = [System.Diagnostics.Stopwatch]::StartNew()
+        Enter-Gate 0 $MaxGate "Workflow Single-Source Contract"
+        Write-Host "Running: node --experimental-strip-types scripts/gates/workflow-contract.ts $targetWorkflows..." -ForegroundColor Yellow
+        & node --experimental-strip-types scripts/gates/workflow-contract.ts $targetWorkflows
+        if ($LASTEXITCODE -ne 0) {
+            Write-Fail "Workflow contract verification failed."
+            throw "Gate 0 Failed: Workflow contract verification failed."
+        }
+        $GateResults["gate0_workflow_contract"] = "pass"
+        Exit-GatePass "All workflows conform to workflow-contract.ts AST invariants" $Gate0Timer
 
-    if ($Gate0Only) {
-        $GateResults["gate1_action_pins_and_leaks"] = "not-applicable"
-        $GateResults["gate2_pwsh_ast"] = "not-applicable"
-        $GateResults["gate3_typecheck_contrast_and_unit"] = "not-applicable"
-        $GateResults["gate4_prod_build_and_structural"] = "not-applicable"
-        $GateResults["gate5_fixture_axe_and_budgets"] = "not-applicable"
-        $GateResults["gate6_lints_and_negative"] = "not-applicable"
-        Write-GateSummary
-        $totalElapsed = [math]::Round($TotalTimer.Elapsed.TotalSeconds, 2)
-        Write-Host "`n====================================================" -ForegroundColor Green
-        Write-Host " Gate 0 Workflow Contract Verification PASSED in ${totalElapsed}s" -ForegroundColor Green
-        Write-Host "====================================================" -ForegroundColor Green
-        exit 0
+        if ($Gate0Only) {
+            Complete-PartialGateRun "Gate 0 Workflow Contract Verification PASSED" @(
+                "gate1_action_pins_and_leaks",
+                "gate2_pwsh_ast",
+                "gate3_typecheck_contrast_and_unit",
+                "gate4_prod_build_and_structural",
+                "gate5_fixture_axe_and_budgets",
+                "gate6_lints_and_negative"
+            )
+            exit 0
+        }
     }
 
     # -------------------------------------------------------------
-    # Gate 1: Agent File Leak Audit (Action SHA pins enforced in Gate 0)
+    # Gate 1: Action SHA Pin Verification & Agent File Leak Audit
     # -------------------------------------------------------------
     $Gate1Timer = [System.Diagnostics.Stopwatch]::StartNew()
-    Enter-Gate 1 $MaxGate "Public-Clean Repo Leak Audit"
+    Enter-Gate 1 $MaxGate "Action SHA Pins & Public-Clean Repo Leak Audit"
+
+    $workflowFiles = @(Get-ChildItem -Path $targetWorkflows -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.yml', '.yaml') })
+    $unpinnedUses = @()
+    foreach ($wf in $workflowFiles) {
+        $lineNum = 0
+        foreach ($line in @(Get-Content -Path $wf.FullName)) {
+            $lineNum++
+            if ($line -match '^\s*(?:-\s*)?uses\s*:\s*(.+)$') {
+                $rawUses = $Matches[1].Trim()
+                $usesTarget = ($rawUses -replace '\s+#.*$', '').Trim().Trim('"', "'")
+                if (-not $usesTarget) {
+                    continue
+                }
+                if ($usesTarget -match '^(\./|\.\./|docker://)') {
+                    continue
+                }
+                if ($usesTarget -notmatch '@[0-9a-fA-F]{40}$') {
+                    $unpinnedUses += "$($wf.Name):$lineNum -> $usesTarget"
+                }
+            }
+        }
+    }
+    if ($unpinnedUses.Count -gt 0) {
+        Write-Fail "Unpinned remote action or reusable workflow reference(s) detected: $($unpinnedUses -join '; ')"
+        throw "Gate 1 Failed: Remote action/workflow uses references must be pinned to an exact 40-char commit SHA."
+    }
 
     $LeakPattern = '^(\.agents?/|\.gemini/|\.ai/|\.cursor/|\.claude/|scratch/|docs/learnings/|AGENTS\.md$|GEMINI\.md$|CLAUDE\.md$)'
     $TrackedFiles = @(& git -C $RootDir ls-files)
@@ -166,7 +213,18 @@ try {
         throw "Gate 1 Failed: Public-clean repo leak detected."
     }
     $GateResults["gate1_action_pins_and_leaks"] = "pass"
-    Exit-GatePass "Public-clean leak audit passed (action SHA pins enforced in Gate 0)" $Gate1Timer
+    Exit-GatePass "Action SHA pin check ($($workflowFiles.Count) workflow(s)) and public-clean leak audit passed" $Gate1Timer
+
+    if ($Gate1Only) {
+        Complete-PartialGateRun "Gate 1 Action SHA Pin & Leak Audit PASSED" @(
+            "gate2_pwsh_ast",
+            "gate3_typecheck_contrast_and_unit",
+            "gate4_prod_build_and_structural",
+            "gate5_fixture_axe_and_budgets",
+            "gate6_lints_and_negative"
+        )
+        exit 0
+    }
 
     # -------------------------------------------------------------
     # Gate 2: PowerShell AST Parse Validation (*.ps1)
