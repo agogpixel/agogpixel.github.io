@@ -147,3 +147,38 @@ export function buildSteamStoreUrl(steamAppId: number): string {
   const id = positiveIntIdSchema.parse(steamAppId);
   return `${STEAM_WIDGET_ORIGIN}/app/${id}/`;
 }
+
+export interface GameEmbedCardState {
+  itchEmbedUrl: string | undefined;
+  steamWidgetUrl: string | undefined;
+  itchFallbackUrl: string | undefined;
+  steamStoreUrl: string | undefined;
+  hasEmbeds: boolean;
+  hasExternalLinks: boolean;
+}
+
+/**
+ * Resolves storefront embed iframe URLs and direct fallback anchor URLs for a catalog card.
+ *
+ * Direct storefront links (`itchFallbackUrl` and `steamStoreUrl`) render even when an embed
+ * iframe is present so visitors blocking third-party itch.io or Steam iframes retain a direct
+ * zero-JS link to each storefront page.
+ */
+export function resolveGameEmbedCardState(game: GameCatalogEntry): GameEmbedCardState {
+  const itchEmbedUrl =
+    game.itchEmbedId !== undefined ? buildItchEmbedUrl(game.itchEmbedId) : undefined;
+  const steamWidgetUrl =
+    game.steamAppId !== undefined ? buildSteamWidgetUrl(game.steamAppId) : undefined;
+  const itchFallbackUrl = game.itchUrl;
+  const steamStoreUrl =
+    game.steamAppId !== undefined ? buildSteamStoreUrl(game.steamAppId) : undefined;
+
+  return {
+    itchEmbedUrl,
+    steamWidgetUrl,
+    itchFallbackUrl,
+    steamStoreUrl,
+    hasEmbeds: itchEmbedUrl !== undefined || steamWidgetUrl !== undefined,
+    hasExternalLinks: itchFallbackUrl !== undefined || steamStoreUrl !== undefined,
+  };
+}
