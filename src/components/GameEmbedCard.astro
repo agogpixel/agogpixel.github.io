@@ -4,9 +4,7 @@ import {
   ITCH_EMBED_WIDTH,
   STEAM_WIDGET_HEIGHT,
   STEAM_WIDGET_WIDTH,
-  buildItchEmbedUrl,
-  buildSteamStoreUrl,
-  buildSteamWidgetUrl,
+  resolveGameEmbedCardState,
   type GameCatalogEntry,
 } from '../lib/games-schema';
 
@@ -17,15 +15,16 @@ export interface Props {
 const { game } = Astro.props;
 
 const cardTitleId = `game-${game.slug}-title`;
-const itchEmbedUrl =
-  game.itchEmbedId !== undefined ? buildItchEmbedUrl(game.itchEmbedId) : undefined;
-const steamWidgetUrl =
-  game.steamAppId !== undefined ? buildSteamWidgetUrl(game.steamAppId) : undefined;
-const steamStoreUrl =
-  game.steamAppId !== undefined ? buildSteamStoreUrl(game.steamAppId) : undefined;
-const showItchFallbackLink = game.itchUrl !== undefined && itchEmbedUrl === undefined;
-const showSteamFallbackLink = steamStoreUrl !== undefined && steamWidgetUrl === undefined;
-const hasExternalLinks = showItchFallbackLink || showSteamFallbackLink;
+// Keep direct storefront fallback anchors visible alongside embed iframes so
+// visitors blocking third-party itch.io or Steam frames still retain working links.
+const {
+  itchEmbedUrl,
+  steamWidgetUrl,
+  itchFallbackUrl,
+  steamStoreUrl,
+  hasEmbeds,
+  hasExternalLinks,
+} = resolveGameEmbedCardState(game);
 ---
 
 <article class="ap-game-card" id={`game-${game.slug}`} aria-labelledby={cardTitleId}>
@@ -34,7 +33,7 @@ const hasExternalLinks = showItchFallbackLink || showSteamFallbackLink;
     <p class="ap-game-card-description">{game.description}</p>
   </header>
 
-  {(itchEmbedUrl !== undefined || steamWidgetUrl !== undefined) && (
+  {hasEmbeds && (
     <div class="ap-game-embeds">
       {itchEmbedUrl !== undefined && (
         <div class="ap-embed-slot ap-embed-slot--itch">
@@ -66,9 +65,9 @@ const hasExternalLinks = showItchFallbackLink || showSteamFallbackLink;
 
   {hasExternalLinks && (
     <div class="ap-game-links">
-      {showItchFallbackLink && (
+      {itchFallbackUrl !== undefined && (
         <a
-          href={game.itchUrl}
+          href={itchFallbackUrl}
           class="ap-game-link"
           rel="external noopener noreferrer"
           aria-label={`View on itch.io — ${game.title}`}
@@ -76,7 +75,7 @@ const hasExternalLinks = showItchFallbackLink || showSteamFallbackLink;
           View on itch.io
         </a>
       )}
-      {showSteamFallbackLink && (
+      {steamStoreUrl !== undefined && (
         <a
           href={steamStoreUrl}
           class="ap-game-link"

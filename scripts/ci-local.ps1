@@ -77,15 +77,23 @@ $GateResults = [ordered]@{
 
 function Write-GateSummary {
     Write-Host "`nGate Summary:" -ForegroundColor Cyan
-    foreach ($k in $GateResults.Keys) {
-        $v = "$($GateResults[$k])".ToUpperInvariant()
-        Write-Host "  [${k}: $v]"
+    foreach ($entry in $GateResults.GetEnumerator()) {
+        $v = "$($entry.Value)".ToUpperInvariant()
+        Write-Host "  [$($entry.Key): $v]"
     }
 }
 
 function Complete-PartialGateRun([string]$Banner, [string[]]$SkippedGates) {
     foreach ($gate in $SkippedGates) {
-        $GateResults[$gate] = "not-applicable"
+        switch ($gate) {
+            "gate1_action_pins_and_leaks"       { $GateResults["gate1_action_pins_and_leaks"] = "not-applicable" }
+            "gate2_pwsh_ast"                    { $GateResults["gate2_pwsh_ast"] = "not-applicable" }
+            "gate3_typecheck_contrast_and_unit" { $GateResults["gate3_typecheck_contrast_and_unit"] = "not-applicable" }
+            "gate4_prod_build_and_structural"   { $GateResults["gate4_prod_build_and_structural"] = "not-applicable" }
+            "gate5_fixture_axe_and_budgets"     { $GateResults["gate5_fixture_axe_and_budgets"] = "not-applicable" }
+            "gate6_lints_and_negative"          { $GateResults["gate6_lints_and_negative"] = "not-applicable" }
+            default                             { throw "Unknown skipped gate: $gate" }
+        }
     }
     Write-GateSummary
     $totalElapsed = [math]::Round($TotalTimer.Elapsed.TotalSeconds, 2)
@@ -399,23 +407,15 @@ try {
     }
 
     if ($Quick) {
-        Write-Host "  -> Skipping fixture-vs-prod iframe differential check under -Quick mode." -ForegroundColor Yellow
+        Write-Host "  -> Skipping fixture-vs-prod storefront differential check under -Quick mode." -ForegroundColor Yellow
     } else {
-        $prodIndex = Get-Content -Path (Join-Path $prodDistBackup "index.html") -Raw
-        $fixtureIndex = Get-Content -Path (Join-Path $RootDir "dist/index.html") -Raw
-        if ($prodIndex -notmatch 'https://itch\.io/embed/2585247') {
-            Write-Fail "Production dist/index.html did not render the live Escape From Cygnus X-1 itch.io embed iframe."
-            throw "Gate 6 Failed: Production dist/index.html missing expected live itch.io embed iframe."
+        $fixtureDistDir = Join-Path $RootDir "dist"
+        Write-Host "Running: node --experimental-strip-types scripts/gates/storefront-diff.ts $prodDistBackup $fixtureDistDir..." -ForegroundColor Yellow
+        & node --experimental-strip-types scripts/gates/storefront-diff.ts $prodDistBackup $fixtureDistDir
+        if ($LASTEXITCODE -ne 0) {
+            Write-Fail "Storefront differential gate returned exit code $LASTEXITCODE"
+            throw "Gate 6 Failed: Storefront differential gate failed."
         }
-        if ($prodIndex -match 'https://store\.steampowered\.com/widget/' -or $prodIndex -match 'https://itch\.io/embed/9999001') {
-            Write-Fail "Production dist/index.html unexpectedly rendered fixture or Steam widget iframes."
-            throw "Gate 6 Failed: Production dist/index.html unexpectedly contains fixture or Steam iframes."
-        }
-        if ($fixtureIndex -notmatch 'https://itch\.io/embed/2585247' -or $fixtureIndex -notmatch 'https://itch\.io/embed/9999001' -or $fixtureIndex -notmatch 'https://store\.steampowered\.com/widget/9999002/') {
-            Write-Fail "Fixture dist/index.html did not render live and fixture itch.io plus Steam widget iframes."
-            throw "Gate 6 Failed: Fixture dist/index.html missing expected storefront widget iframes."
-        }
-        Write-Host "  Prod (live itch.io embed, 0 Steam/fixture iframes) vs Fixture (live + fixture itch.io + Steam iframes) differential check passed." -ForegroundColor Green
     }
 
     Write-Host "Restoring Production Build Output..." -ForegroundColor Yellow

@@ -15,6 +15,7 @@ import {
   createGameSchema,
   filterPublishedGames,
   gameSchema,
+  resolveGameEmbedCardState,
   validateGameCatalog,
 } from '../src/lib/games-schema.ts';
 import {
@@ -409,4 +410,68 @@ test('SITE_FIXTURES=1 injects a published fixture entry alongside Escape From Cy
   assert.equal(typeof fixtureEntry.steamAppId, 'number');
   assert.ok(fixtureEntry.itchEmbedId! > 0);
   assert.ok(fixtureEntry.steamAppId! > 0);
+});
+
+test('resolveGameEmbedCardState renders storefront fallback links alongside embeds and handles edge combinations', () => {
+  // 1. Live itch.io embed + itchUrl retains fallback anchor when iframe is present
+  const [prodGame] = getPublishedCatalogGames({});
+  const prodState = resolveGameEmbedCardState(prodGame);
+  assert.equal(prodState.itchEmbedUrl, buildItchEmbedUrl(prodGame.itchEmbedId!));
+  assert.equal(prodState.itchFallbackUrl, prodGame.itchUrl);
+  assert.equal(prodState.steamWidgetUrl, undefined);
+  assert.equal(prodState.steamStoreUrl, undefined);
+  assert.equal(prodState.hasEmbeds, true);
+  assert.equal(prodState.hasExternalLinks, true);
+
+  // 2. Dual-store fixture entry resolves both embed URLs and both fallback storefront links
+  const fixtureGame = getPublishedCatalogGames({ SITE_FIXTURES: '1' }).find(
+    (entry) => entry.slug === 'fixture-cygnus-x-1-showcase'
+  )!;
+  const fixtureState = resolveGameEmbedCardState(fixtureGame);
+  assert.equal(fixtureState.itchEmbedUrl, buildItchEmbedUrl(fixtureGame.itchEmbedId!));
+  assert.equal(fixtureState.steamWidgetUrl, buildSteamWidgetUrl(fixtureGame.steamAppId!));
+  assert.equal(fixtureState.itchFallbackUrl, fixtureGame.itchUrl);
+  assert.equal(fixtureState.steamStoreUrl, buildSteamStoreUrl(fixtureGame.steamAppId!));
+  assert.equal(fixtureState.hasEmbeds, true);
+  assert.equal(fixtureState.hasExternalLinks, true);
+
+  // 3. Embed-less draft with itchUrl renders only external fallback link
+  const linkOnlyDraft = gameSchema.parse({
+    slug: 'link-only-draft',
+    title: 'Link Only Draft',
+    description: 'Draft with itch.io URL and no embed IDs.',
+    draft: true,
+    itchUrl: 'https://agogpixel.itch.io/link-only-draft',
+  });
+  const linkOnlyState = resolveGameEmbedCardState(linkOnlyDraft);
+  assert.equal(linkOnlyState.itchEmbedUrl, undefined);
+  assert.equal(linkOnlyState.steamWidgetUrl, undefined);
+  assert.equal(linkOnlyState.itchFallbackUrl, 'https://agogpixel.itch.io/link-only-draft');
+  assert.equal(linkOnlyState.steamStoreUrl, undefined);
+  assert.equal(linkOnlyState.hasEmbeds, false);
+  assert.equal(linkOnlyState.hasExternalLinks, true);
+
+  // 4. Embed-only entry without itchUrl renders embed with no external links
+  const embedOnlyGame = gameSchema.parse({
+    slug: 'embed-only-game',
+    title: 'Embed Only Game',
+    description: 'Published entry without itchUrl.',
+    itchEmbedId: 555123,
+  });
+  const embedOnlyState = resolveGameEmbedCardState(embedOnlyGame);
+  assert.equal(embedOnlyState.itchEmbedUrl, buildItchEmbedUrl(555123));
+  assert.equal(embedOnlyState.itchFallbackUrl, undefined);
+  assert.equal(embedOnlyState.hasEmbeds, true);
+  assert.equal(embedOnlyState.hasExternalLinks, false);
+
+  // 5. Bare draft without storefront fields disables both sections
+  const bareDraft = gameSchema.parse({
+    slug: 'bare-draft',
+    title: 'Bare Draft',
+    description: 'Draft with no embeds or URLs.',
+    draft: true,
+  });
+  const bareState = resolveGameEmbedCardState(bareDraft);
+  assert.equal(bareState.hasEmbeds, false);
+  assert.equal(bareState.hasExternalLinks, false);
 });
