@@ -465,6 +465,40 @@ jobs:
   });
   assert.ifError(badShaCheck.error);
   assert.equal(badShaCheck.status, 1);
+  assert.match(`${badShaCheck.stdout}\n${badShaCheck.stderr}`, /Gate 0 Failed:/);
+
+  const gate1BadShaCheck = spawnSync(
+    'pwsh',
+    ['-NoProfile', '-File', scriptPath, '-Gate1Only', '-WorkflowsPath', badWfDir],
+    {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    }
+  );
+  assert.ifError(gate1BadShaCheck.error);
+  assert.equal(gate1BadShaCheck.status, 1);
+  assert.match(`${gate1BadShaCheck.stdout}\n${gate1BadShaCheck.stderr}`, /Gate 1 Failed:/);
+  assert.match(
+    `${gate1BadShaCheck.stdout}\n${gate1BadShaCheck.stderr}`,
+    /zizmorcore\/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76ddextra/
+  );
+
+  const gate1PassCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-Gate1Only'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+  assert.ifError(gate1PassCheck.error);
+  assert.equal(gate1PassCheck.status, 0, `Gate1Only failed on live workflows: ${gate1PassCheck.stderr}`);
+  assert.match(gate1PassCheck.stdout, /\[gate0_workflow_contract: NOT-APPLICABLE\]/);
+  assert.match(gate1PassCheck.stdout, /\[gate1_action_pins_and_leaks: PASS\]/);
+
+  const gate1CiCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-CI', '-Gate1Only'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  });
+  assert.ifError(gate1CiCheck.error);
+  assert.equal(gate1CiCheck.status, 1);
+  assert.match(`${gate1CiCheck.stdout}\n${gate1CiCheck.stderr}`, /CI mode is fail-closed/);
 
   const pwshCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-CI', '-Quick'], {
     cwd: process.cwd(),

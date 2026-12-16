@@ -310,8 +310,27 @@ ${jobSnippet}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1a
       - name: Short 39 hex
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a
+      - name: Quoted hash suffix without space
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1#suffix"
+        with:
+          persist-credentials: false
 `);
   const stepErrors = validateWorkflowContent(badStepShasYaml, 'steps.yml');
-  assert.equal(stepErrors.length, 3);
+  assert.equal(stepErrors.length, 4);
   assert.ok(stepErrors.every((e) => e.includes('40-character commit SHA')));
+
+  // Quoted scalar with whitespace-prefixed # comment should strip comment and pass
+  const quotedCommentYaml = makeWorkflow(`
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Quoted hash comment
+        uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4"
+        with:
+          persist-credentials: false
+`);
+  assert.deepEqual(validateWorkflowContent(quotedCommentYaml, 'quoted-comment.yml'), []);
 });

@@ -19,15 +19,17 @@ export const EXACT_STEP_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   ['verify/Install Playwright browsers', 'npx playwright install chromium --only-shell'],
 ]);
 
+function normalizeUsesTarget(rawUses: string): string {
+  return rawUses.trim().replace(/\s+#.*$/, '').trim();
+}
+
 function validatePinnedUses(
-  rawUses: string,
+  usesTarget: string,
   subject: string,
   kind: 'action' | 'reusable workflow',
   fileName: string,
   allowDocker = false
 ): string | null {
-  const usesTarget = rawUses.trim().split('#')[0].trim();
-
   if (
     usesTarget.startsWith('./') ||
     usesTarget.startsWith('../') ||
@@ -200,8 +202,9 @@ export function validateWorkflowContent(
       if (typeof job.uses !== 'string' || !job.uses.trim()) {
         errors.push(`${fileName}: job '${jobId}' specifies invalid 'uses' value.`);
       } else {
+        const usesTarget = normalizeUsesTarget(job.uses);
         const usesErr = validatePinnedUses(
-          job.uses,
+          usesTarget,
           `job '${jobId}'`,
           'reusable workflow',
           fileName,
@@ -248,10 +251,9 @@ export function validateWorkflowContent(
       const stepName = typeof step.name === 'string' && step.name ? step.name : `step[${i}]`;
 
       if (typeof step.uses === 'string') {
-        const rawUses = step.uses.trim();
-        const usesTarget = rawUses.split('#')[0].trim();
+        const usesTarget = normalizeUsesTarget(step.uses);
         const usesErr = validatePinnedUses(
-          step.uses,
+          usesTarget,
           `job '${jobId}' step '${stepName}'`,
           'action',
           fileName,
