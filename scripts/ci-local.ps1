@@ -77,15 +77,23 @@ $GateResults = [ordered]@{
 
 function Write-GateSummary {
     Write-Host "`nGate Summary:" -ForegroundColor Cyan
-    foreach ($k in $GateResults.Keys) {
-        $v = "$($GateResults[$k])".ToUpperInvariant()
-        Write-Host "  [${k}: $v]"
+    foreach ($entry in $GateResults.GetEnumerator()) {
+        $v = "$($entry.Value)".ToUpperInvariant()
+        Write-Host "  [$($entry.Key): $v]"
     }
 }
 
 function Complete-PartialGateRun([string]$Banner, [string[]]$SkippedGates) {
     foreach ($gate in $SkippedGates) {
-        $GateResults[$gate] = "not-applicable"
+        switch ($gate) {
+            "gate1_action_pins_and_leaks"       { $GateResults["gate1_action_pins_and_leaks"] = "not-applicable" }
+            "gate2_pwsh_ast"                    { $GateResults["gate2_pwsh_ast"] = "not-applicable" }
+            "gate3_typecheck_contrast_and_unit" { $GateResults["gate3_typecheck_contrast_and_unit"] = "not-applicable" }
+            "gate4_prod_build_and_structural"   { $GateResults["gate4_prod_build_and_structural"] = "not-applicable" }
+            "gate5_fixture_axe_and_budgets"     { $GateResults["gate5_fixture_axe_and_budgets"] = "not-applicable" }
+            "gate6_lints_and_negative"          { $GateResults["gate6_lints_and_negative"] = "not-applicable" }
+            default                             { throw "Unknown skipped gate: $gate" }
+        }
     }
     Write-GateSummary
     $totalElapsed = [math]::Round($TotalTimer.Elapsed.TotalSeconds, 2)
