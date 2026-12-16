@@ -459,9 +459,13 @@ jobs:
       - run: echo ok
 `
   );
+  const localEnv = { ...process.env };
+  delete localEnv.GITHUB_ACTIONS;
+
   const badShaCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-WorkflowsPath', badWfDir], {
     cwd: process.cwd(),
     encoding: 'utf8',
+    env: localEnv,
   });
   assert.ifError(badShaCheck.error);
   assert.equal(badShaCheck.status, 1);
@@ -473,6 +477,7 @@ jobs:
     {
       cwd: process.cwd(),
       encoding: 'utf8',
+      env: localEnv,
     }
   );
   assert.ifError(gate1BadShaCheck.error);
@@ -486,6 +491,7 @@ jobs:
   const gate1PassCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-Gate1Only'], {
     cwd: process.cwd(),
     encoding: 'utf8',
+    env: localEnv,
   });
   assert.ifError(gate1PassCheck.error);
   assert.equal(gate1PassCheck.status, 0, `Gate1Only failed on live workflows: ${gate1PassCheck.stderr}`);
@@ -495,6 +501,7 @@ jobs:
   const gate1CiCheck = spawnSync('pwsh', ['-NoProfile', '-File', scriptPath, '-CI', '-Gate1Only'], {
     cwd: process.cwd(),
     encoding: 'utf8',
+    env: localEnv,
   });
   assert.ifError(gate1CiCheck.error);
   assert.equal(gate1CiCheck.status, 1);
