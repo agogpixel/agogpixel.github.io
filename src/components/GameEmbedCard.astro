@@ -24,7 +24,7 @@ const steamWidgetUrl =
 const steamStoreUrl =
   game.steamAppId !== undefined ? buildSteamStoreUrl(game.steamAppId) : undefined;
 const showItchFallbackLink = game.itchUrl !== undefined && itchEmbedUrl === undefined;
-const showSteamFallbackLink = steamStoreUrl !== undefined && steamWidgetUrl === undefined;
+const showSteamFallbackLink = steamStoreUrl !== undefined;
 const hasExternalLinks = showItchFallbackLink || showSteamFallbackLink;
 ---
 
